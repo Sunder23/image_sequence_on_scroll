@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "WebFetch(domain:framerusercontent.com)",
+      "WebFetch(domain:didicdn.com)"
+    ]
+  }
+}

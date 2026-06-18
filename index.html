@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EMILI — Scroll Canvas Animation</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #191610;
+      color: #fefcf4;
+      font-family: 'Georgia', serif;
+      overflow-x: hidden;
+    }
+
+    /* ── Прелоадер ─────────────────────────────────────────────── */
+    #loader {
+      position: fixed;
+      inset: 0;
+      background: #191610;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      transition: opacity 0.6s ease;
+    }
+
+    #loader.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #loader-label {
+      font-size: 10px;
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+      opacity: 0.4;
+      margin-bottom: 16px;
+    }
+
+    #loader-track {
+      width: 160px;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    #loader-fill {
+      height: 1px;
+      width: 0%;
+      background: #fefcf4;
+      transition: width 0.08s linear;
+    }
+
+    /* ── Шапка ─────────────────────────────────────────────────── */
+    header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 24px 40px;
+      pointer-events: none;
+    }
+
+    .logo {
+      font-family: 'Georgia', serif;
+      font-size: 14px;
+      letter-spacing: 0.05em;
+      opacity: 0.9;
+    }
+
+    .nav-link {
+      font-size: 10px;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      opacity: 0.7;
+    }
+
+    /* ── Scroll-секция ─────────────────────────────────────────── */
+    #scroll-section {
+      height: 600vh;
+      position: relative;
+    }
+
+    /*
+      position: sticky — stage прилипает к верху экрана
+      и стоит на месте пока секция скроллится.
+      overflow: hidden — обрезает canvas когда он выходит за viewport.
+    */
+    #stage {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Canvas ─────────────────────────────────────────────────── */
+    /*
+      position: absolute; top: 50%; left: 50% — canvas привязан к центру.
+      transform (управляется JS): translate(-50%,-50%) translateY(Npx) scale(S)
+
+      Начальное состояние:
+        scale(3) — канвас в 3 раза больше viewport
+        translateY(1.2 * innerHeight) — сдвинут вниз, видна только голова
+
+      Конечное состояние:
+        scale(1) — нормальный размер
+        translateY(0) — центрирован в viewport, видно всё тело
+    */
+    #hero-canvas {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      height: 100vh;
+      width: auto;
+      will-change: transform;
+    }
+
+    /* ── Текстовые оверлеи ─────────────────────────────────────── */
+    .overlay {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      pointer-events: none;
+      z-index: 10;
+      white-space: nowrap;
+    }
+
+    #text-eyebrow {
+      top: 14%;
+      font-family: sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      opacity: 0.55;
+    }
+
+    #text-headline {
+      top: 18%;
+      font-size: clamp(36px, 5vw, 72px);
+      font-weight: 300;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+      white-space: normal;
+      width: 80vw;
+      text-align: center;
+    }
+
+    #text-scroll {
+      bottom: 5%;
+      font-family: sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      opacity: 0.45;
+    }
+
+    /* ── Debug ─────────────────────────────────────────────────── */
+    #debug {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      font-family: monospace;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      opacity: 0.2;
+      z-index: 200;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Прелоадер -->
+  <div id="loader">
+    <div id="loader-label">Loading</div>
+    <div id="loader-track">
+      <div id="loader-fill"></div>
+    </div>
+  </div>
+
+  <!-- Шапка -->
+  <header>
+    <span class="logo">wow</span>
+    <span class="nav-link">Contact Sales</span>
+  </header>
+
+  <!-- Debug -->
+  <div id="debug">frame <span id="fc">0</span> / 80</div>
+
+  <!-- Основная секция -->
+  <section id="scroll-section">
+    <div id="stage">
+
+      <!-- Canvas: рисуем кадры здесь -->
+      <canvas id="hero-canvas"></canvas>
+
+      <!-- Текст поверх canvas -->
+      <div class="overlay" id="text-eyebrow">Meet &bull; EMILI</div>
+      <div class="overlay" id="text-headline">Creation Without<br>Limitation</div>
+      <div class="overlay" id="text-scroll">Scroll to Reveal</div>
+
+    </div>
+  </section>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════════
+    //  КАК РАБОТАЕТ ЭФФЕКТ
+    //
+    //  Две фазы анимации:
+    //
+    //  ФАЗА 1 (скролл 0% → 50%)  — REVEAL BODY
+    //    Canvas начинает со scale(3) + translateY(1.2×vh).
+    //    Это значит: canvas в 3 раза больше viewport, сдвинут вниз.
+    //    Результат: видна только голова (в нижней части экрана).
+    //
+    //    По скроллу:
+    //      scale(3) → scale(1)   — канвас «уменьшается», тело появляется
+    //      translateY → 0        — канвас поднимается, центрируется
+    //
+    //  ФАЗА 2 (скролл 50% → 100%) — IMAGE SEQUENCE
+    //    Canvas зафиксирован (scale 1, translateY 0).
+    //    Меняем кадры 0→80 по прогрессу скролла.
+    //    Сами кадры содержат анимацию (освещение, детали манекена).
+    //
+    // ═══════════════════════════════════════════════════════════════════
+
+    const TOTAL = 81;
+    const CDN = 'https://didicdn.com/reveal/';
+    const READY_AT = 6;
+
+    // ── Фазы (в долях от 0 до 1) ────────────────────────────────────
+    const PHASE1_END = 0.45;  // до этого момента — reveal body
+    const PHASE2_START = 0.45;  // после — image sequence
+
+    // ── Начальные значения трансформа ───────────────────────────────
+    const VH = window.innerHeight;
+    const INIT_SCALE = 3;
+    const INIT_TY = VH * 1.2;  // px — сдвиг вниз, голова у нижнего края
+
+    // ── DOM ──────────────────────────────────────────────────────────
+    const canvas = document.getElementById('hero-canvas');
+    const ctx = canvas.getContext('2d');
+    const loader = document.getElementById('loader');
+    const fill = document.getElementById('loader-fill');
+    const fc = document.getElementById('fc');
+    const eyebrow = document.getElementById('text-eyebrow');
+    const headline = document.getElementById('text-headline');
+    const scrollTxt = document.getElementById('text-scroll');
+
+    // ── Кадры ────────────────────────────────────────────────────────
+    const frames = new Array(TOTAL);
+    let loaded = 0;
+    let started = false;
+    let current = -1;
+
+    // ── Easing (плавное замедление) ──────────────────────────────────
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    // ── Применяем трансформ к canvas ─────────────────────────────────
+    function applyTransform(scale, ty) {
+      canvas.style.transform =
+        `translate(-50%, -50%) translateY(${ty}px) scale(${scale})`;
+    }
+
+    // ── Рисуем кадр ──────────────────────────────────────────────────
+    function drawFrame(index) {
+      const img = frames[index];
+      if (!img || !img.complete || !img.naturalWidth) return;
+
+      if (canvas.width !== img.naturalWidth) {
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+    }
+
+    // ── Текстовые оверлеи: прозрачность ──────────────────────────────
+    function setTextOpacity(opacity) {
+      const v = Math.max(0, Math.min(1, opacity));
+      eyebrow.style.opacity = v * 0.55;
+      headline.style.opacity = v;
+      scrollTxt.style.opacity = v * 0.45;
+    }
+
+    // ── Предзагрузка кадров ──────────────────────────────────────────
+    function preload() {
+      for (let i = 0; i < TOTAL; i++) {
+        const img = new Image();
+
+        img.onload = () => {
+          loaded++;
+          fill.style.width = (loaded / TOTAL * 100) + '%';
+
+          if (!started && loaded >= READY_AT) {
+            started = true;
+            drawFrame(0);
+            // Стартовый трансформ — только голова видна
+            applyTransform(INIT_SCALE, INIT_TY);
+            setTextOpacity(1);
+            setTimeout(() => loader.classList.add('fade-out'), 150);
+          }
+        };
+
+        img.src = CDN + i + '.webp';
+        frames[i] = img;
+      }
+    }
+
+    // ── Главный обработчик скролла ───────────────────────────────────
+    function onScroll() {
+      const section = document.getElementById('scroll-section');
+      const maxScroll = section.offsetHeight - VH;
+      const progress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+
+      // ─ Фаза 1: reveal body ────────────────────────────────────────
+      if (progress <= PHASE1_END) {
+        const p = easeInOutCubic(progress / PHASE1_END);  // 0 → 1
+        const scale = INIT_SCALE - (INIT_SCALE - 1) * p;    // 3 → 1
+        const ty = INIT_TY * (1 - p);                    // 1.2vh → 0
+
+        applyTransform(scale, ty);
+        drawFrame(0);                  // пока тело появляется — держим кадр 0
+        setTextOpacity(1 - p);        // текст постепенно исчезает
+        fc.textContent = 0;
+
+        // ─ Фаза 2: image sequence ─────────────────────────────────────
+      } else {
+        applyTransform(1, 0);          // трансформ зафиксирован
+        setTextOpacity(0);             // текст скрыт
+
+        const p = (progress - PHASE2_START) / (1 - PHASE2_START);  // 0 → 1
+        const index = Math.round(p * (TOTAL - 1));                      // 0 → 80
+
+        if (index !== current) {
+          current = index;
+          fc.textContent = index;
+          drawFrame(index);
+        }
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    // ── Старт ────────────────────────────────────────────────────────
+    preload();
+  </script>
+
+</body>
+
+</html>
